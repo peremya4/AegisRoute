@@ -83,6 +83,14 @@ aegis context query "storage architecture" --limit 5
 aegis context conversations --limit 10
 ```
 
+Example output (`aegis context ingest` + `aegis route explain` + `aegis-mcp`):
+
+```json
+{"created": 1, "updated": 0, "unchanged": 0}
+{"domain": "v1.api.example.com", "action": "PROXY", "rule_id": "example-api", "matched_pattern": ".api.example.com", "priority": 100}
+{"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2024-11-05", "serverInfo": {"name": "aegis-route", "version": "0.1.0"}}}
+```
+
 ### 2. Generate a cross-agent handoff brief
 
 ```bash
@@ -155,7 +163,7 @@ See [SECURITY.md](SECURITY.md) for the full threat model and vulnerability repor
 - [MCP Server & Multi-Agent Orchestration](docs/MCP_ORCHESTRATION.md)
 - [Optional External Proxy & Routing Policy](docs/PROXY_INTEGRATION.md)
 - [Backups, Snapshots & Encryption](docs/BACKUP_AND_SECURITY.md)
-- [Contributing Guide](CONTRIBUTING.md) · [Security Policy](SECURITY.md) · [Changelog](CHANGELOG.md)
+- [Contributing Guide](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Security Policy](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ---
 
