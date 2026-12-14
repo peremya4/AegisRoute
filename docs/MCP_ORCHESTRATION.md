@@ -53,6 +53,8 @@ If `aegis-mcp` is installed inside a virtual environment, `aegis mcp print-confi
 | `memory_get_conversation` | Read bounded slices of messages from a specific `conversation_id`. |
 | `memory_status` | Return archive totals (conversations, messages, providers, sources). |
 | `build_handoff` | Generate a provenance-backed Markdown handoff brief for `codex`, `claude`, `chatgpt`, or `generic`. |
+| `handoff_list` | List saved bundle metadata, newest IDs first, with integer `limit` from 1 to 200 (default 20). Returns an empty list when none exist. |
+| `handoff_read` | Read a saved bundle using the exact `handoff_id` from the list, verifying its SHA-256 checksum before returning metadata and Markdown. |
 | `explain_route` | Deterministically evaluate a domain against `config/policies.yaml` (falls back cleanly to `SYSTEM` if no policy exists). |
 | `check_proxy` | Perform a local TCP handshake check against a given or configured external proxy URL (zero internet requests). |
 
@@ -77,6 +79,8 @@ aegis agent handoffs
 # Verify checksum and print Markdown content
 aegis agent handoff-show 20261214T101500Z-a1b2c3d4
 ```
+
+MCP clients can call `handoff_list` with `{ "limit": 20 }`, then `handoff_read` with `{ "handoff_id": "20261214T101500Z-a1b2c3d4" }`. Both read from the configured local data directory (`AEGIS_DATA_DIR`, or the platform default). `--store` selects the conversation archive; it does not relocate saved handoffs. Listing returns metadata only; reading verifies the content checksum. Invalid IDs, missing bundles and checksum mismatches return `isError: true`. Neither tool creates, rewrites or deletes a bundle, or transmits it to another agent.
 
 Every excerpt carries explicit provenance (`conversation_id`, `record_id`, `message_ids`, `origin`, and timestamps) and marks historical text as untrusted context rather than executable instructions.
 
