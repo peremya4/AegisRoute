@@ -18,7 +18,18 @@ aegis mcp serve --store /path/to/context.sqlite3 --config config/policies.yaml
 
 ### Connecting to Codex / Claude Code / MCP Clients
 
-Add AegisRoute to your client's MCP configuration:
+Generate a ready-to-paste snippet for your client without modifying any local files:
+
+```bash
+# TOML snippet for Codex (~/.codex/config.toml)
+aegis mcp print-config --client codex
+
+# JSON snippet for Claude Code, Cursor, or any generic stdio MCP client
+aegis mcp print-config --client claude-code
+aegis mcp print-config --client cursor --store /path/to/context.sqlite3 --config config/policies.yaml
+```
+
+Example JSON output:
 
 ```json
 {
@@ -31,7 +42,7 @@ Add AegisRoute to your client's MCP configuration:
 }
 ```
 
-If using a virtual environment, point `"command"` to `.venv/bin/aegis-mcp` (Linux/macOS) or `.venv\Scripts\aegis-mcp.exe` (Windows).
+If `aegis-mcp` is installed inside a virtual environment, `aegis mcp print-config` automatically resolves its absolute executable path (or falls back to `python -m aegis.mcp.server`).
 
 ### Exposed MCP Tools (All Local & Read-Only)
 

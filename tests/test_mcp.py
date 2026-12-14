@@ -1,11 +1,18 @@
 import io
 import json
 from pathlib import Path
+import shutil
 import socket
+import sys
+import tomllib
 
+import pytest
+from typer.testing import CliRunner
+
+from aegis.cli import app
 from aegis.context.models import Conversation, Message, NormalizedConversation
 from aegis.context.store import SQLiteStore
-from aegis.mcp.server import AegisMCPServer, PROTOCOL_VERSION
+from aegis.mcp.server import AegisMCPServer, PROTOCOL_VERSION, render_mcp_client_config, resolve_mcp_command
 
 
 def _seed(store_path: Path) -> str:
@@ -140,3 +147,74 @@ def test_mcp_stdio_supports_newline_and_content_length_framing(tmp_path: Path):
     _, payload = raw.split(b"\r\n\r\n", 1)
     parsed = json.loads(payload.decode("utf-8"))
     assert parsed["id"] == 2 and len(parsed["result"]["tools"]) >= 7
+
+
+def test_mcp_print_config_codex_toml_and_optional_flags(tmp_path: Path):
+    store = tmp_path / "memory.sqlite3"
+    policy = tmp_path / "policies.yaml"
+
+    toml_bare = render_mcp_client_config("codex", executable="/opt/venv/bin/aegis-mcp")
+    parsed_bare = tomllib.loads(toml_bare)
+    assert parsed_bare == {
+        "mcp_servers": {
+            "aegis-route": {
+                "command": "/opt/venv/bin/aegis-mcp",
+                "args": [],
+            }
+        }
+    }
+
+    toml_full = render_mcp_client_config(
+        "codex",
+        store_path=store,
+        config_path=policy,
+        server_name="local_memory",
+        executable=r"C:\Tools\Aegis Route\aegis-mcp.exe",
+    )
+    parsed_full = tomllib.loads(toml_full)
+    assert parsed_full["mcp_servers"]["local_memory"]["command"] == r"C:\Tools\Aegis Route\aegis-mcp.exe"
+    assert parsed_full["mcp_servers"]["local_memory"]["args"] == [
+        "--store",
+        str(store),
+        "--config",
+        str(policy),
+    ]
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("client", ["claude-code", "cursor", "generic"])
+def test_mcp_print_config_json_clients_and_cli_read_only(tmp_path: Path, client: str):
+    store = tmp_path / "nonexistent.sqlite3"
+    runner = CliRunner()
+    result = runner.invoke(
+        app,
+        ["mcp", "print-config", "--client", client, "--store", str(store)],
+    )
+    assert result.exit_code == 0
+    parsed = json.loads(result.stdout)
+    entry = parsed["mcpServers"]["aegis-route"]
+    assert isinstance(entry["command"], str) and entry["command"]
+    assert entry["args"][-2:] == ["--store", str(store)]
+    # Strictly read-only: must not create the nonexistent store or any other files
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_mcp_resolve_command_falls_back_to_python_module(monkeypatch, tmp_path: Path):
+    fake_python = tmp_path / "python"
+    fake_python.write_text("", encoding="utf-8")
+    monkeypatch.setattr(sys, "executable", str(fake_python))
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
+
+    command, args = resolve_mcp_command(store_path=tmp_path / "s.sqlite3")
+    assert command == str(fake_python)
+    assert args == ["-m", "aegis.mcp.server", "--store", str(tmp_path / "s.sqlite3")]
+
+
+def test_mcp_print_config_rejects_invalid_client_or_name():
+    runner = CliRunner()
+    bad_client = runner.invoke(app, ["mcp", "print-config", "--client", "unknown"])
+    assert bad_client.exit_code == 2
+
+    bad_name = runner.invoke(app, ["mcp", "print-config", "--client", "codex", "--name", "bad name!"])
+    assert bad_name.exit_code == 2
+

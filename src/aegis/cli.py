@@ -122,6 +122,33 @@ def mcp_serve(
     raise typer.Exit(server.serve_stdio())
 
 
+@mcp_app.command("print-config")
+def mcp_print_config(
+    client: str = typer.Option(
+        "generic",
+        "--client",
+        help="Target MCP client format: codex, claude-code, cursor, or generic",
+    ),
+    store: Path | None = typer.Option(None, "--store", help="Optional explicit SQLite store path to embed"),
+    config: Path | None = typer.Option(None, "--config", help="Optional explicit policies.yaml path to embed"),
+    name: str = typer.Option("aegis-route", "--name", help="MCP server key name in client config"),
+) -> None:
+    """Print a ready-to-paste MCP client configuration snippet without modifying any files."""
+    from aegis.mcp.server import render_mcp_client_config
+
+    try:
+        snippet = render_mcp_client_config(
+            client,
+            store_path=store,
+            config_path=config,
+            server_name=name,
+        )
+    except ValueError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(2) from None
+    typer.echo(snippet, nl=False)
+
+
 # ---------------------------------------------------------------------------
 # Multi-Agent Orchestration & Managed Handoffs
 # ---------------------------------------------------------------------------

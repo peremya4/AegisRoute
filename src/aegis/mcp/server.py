@@ -11,7 +11,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
+import re
+import shutil
 import sys
 from typing import Any, BinaryIO
 
@@ -25,6 +28,8 @@ from aegis.routing.engine import explain as explain_domain
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_INFO = {"name": "aegis-route", "version": __version__}
+SUPPORTED_MCP_CLIENTS = ("codex", "claude-code", "cursor", "generic")
+_SERVER_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
@@ -356,6 +361,81 @@ class AegisMCPServer:
         else:
             stream.write(encoded + b"\n")
         stream.flush()
+
+
+def resolve_mcp_command(
+    *,
+    store_path: Path | None = None,
+    config_path: Path | None = None,
+    executable: str | None = None,
+) -> tuple[str, list[str]]:
+    """Resolve the command and argv list used by MCP clients to launch AegisRoute."""
+    if executable is not None:
+        command = executable
+        args: list[str] = []
+    else:
+        entry_name = "aegis-mcp.exe" if os.name == "nt" else "aegis-mcp"
+        sibling = Path(sys.executable).with_name(entry_name)
+        scripts_sibling = Path(sys.executable).parent / ("Scripts" if os.name == "nt" else "bin") / entry_name
+        discovered: str | None = None
+        for candidate in (sibling, scripts_sibling):
+            if candidate.is_file():
+                discovered = str(candidate)
+                break
+        if discovered is None:
+            discovered = shutil.which("aegis-mcp")
+        if discovered:
+            command = discovered
+            args = []
+        else:
+            command = sys.executable
+            args = ["-m", "aegis.mcp.server"]
+
+    if store_path is not None:
+        args.extend(["--store", str(store_path)])
+    if config_path is not None:
+        args.extend(["--config", str(config_path)])
+    return command, args
+
+
+def render_mcp_client_config(
+    client: str = "generic",
+    *,
+    store_path: Path | None = None,
+    config_path: Path | None = None,
+    server_name: str = "aegis-route",
+    executable: str | None = None,
+) -> str:
+    """Render a read-only MCP client snippet (TOML for Codex, JSON for Claude Code/Cursor/generic)."""
+    normalized_client = client.strip().lower()
+    if normalized_client not in SUPPORTED_MCP_CLIENTS:
+        allowed = ", ".join(SUPPORTED_MCP_CLIENTS)
+        raise ValueError(f"Unsupported MCP client {client!r}; expected one of: {allowed}")
+    if not _SERVER_NAME_RE.fullmatch(server_name):
+        raise ValueError("Server name must be 1-64 characters of letters, digits, '-' or '_'")
+
+    command, args = resolve_mcp_command(
+        store_path=store_path,
+        config_path=config_path,
+        executable=executable,
+    )
+    if normalized_client == "codex":
+        formatted_args = ", ".join(json.dumps(item, ensure_ascii=False) for item in args)
+        return (
+            f"[mcp_servers.{server_name}]\n"
+            f"command = {json.dumps(command, ensure_ascii=False)}\n"
+            f"args = [{formatted_args}]\n"
+        )
+
+    payload = {
+        "mcpServers": {
+            server_name: {
+                "command": command,
+                "args": args,
+            }
+        }
+    }
+    return json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
 
 
 def main(argv: list[str] | None = None) -> int:

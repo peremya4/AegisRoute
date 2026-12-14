@@ -104,7 +104,12 @@ aegis agent handoffs
 
 ### 3. Connect AegisRoute to Codex or Claude Code via MCP
 
-Register `aegis-mcp` (or `aegis mcp serve`) in your MCP client configuration:
+Generate a ready-to-paste client snippet (read-only; prints to stdout without touching config files):
+
+```bash
+aegis mcp print-config --client codex        # TOML for ~/.codex/config.toml
+aegis mcp print-config --client claude-code  # JSON for Claude Code / Cursor / generic clients
+```
 
 ```json
 {
