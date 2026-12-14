@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aegis-route"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local-first AI agent memory, cross-agent handoff & MCP server, and optional external proxy support."
 readme = "README.md"
 license = "MIT"
@@ -46,8 +46,10 @@ where = ["src"]
 [tool.setuptools.data-files]
 "share/aegis" = [
     "scripts/doctor.ps1",
+    "scripts/aegis-route-capture.service.example",
     "scripts/aegis-route-context.service.example",
     "scripts/aegis-route-context.system.service.example",
+    "scripts/com.aegisroute.context.plist.example",
 ]
 
 [tool.pytest.ini_options]

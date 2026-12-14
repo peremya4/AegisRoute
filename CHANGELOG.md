@@ -4,6 +4,17 @@ All notable changes to AegisRoute are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-14
+
+### Added
+- **MCP client configuration generator (`aegis mcp print-config`):** Strictly read-only helper generating valid TOML for Codex and JSON for Claude Code, Cursor, and generic stdio MCP clients (`#2`, PR `#6`).
+- **Cross-platform background supervision templates & docs:** Added macOS `launchd` user agent plist (`scripts/com.aegisroute.context.plist.example`), Linux `systemd --user` capture unit (`scripts/aegis-route-capture.service.example`), POSIX `0077`/`0600` permission guidance in `docs/ARCHITECTURE.md`, and automated template validation tests (`#3`, PR `#7`).
+- **Stdlib RFC 1928 `SOCKS5`/`SOCKS5H` online probe transport:** Added minimal zero-dependency `socks5_connect()` and `_Socks5HTTPSConnection` in `src/aegis/diagnostics/transport.py` distinguishing local DNS (`socks5`) from remote hostname resolution (`socks5h`, ATYP `0x03`), integrated with `aegis doctor --online` and covered by loopback mock tests (`#4`, PR `#8`).
+- **OSS community & release automation:** Added `CODE_OF_CONDUCT.md`, `.github/pull_request_template.md`, README CLI/MCP output examples, and `.github/workflows/publish.yml` with `python -m build`, `twine check`, and PyPI Trusted Publishing (OIDC) support (PR `#5`).
+
+### Fixed
+- Eliminated a slow-runner startup race in `tests/test_capture_startup.py` by waiting for manual capture workers to reach `running` state before supervisor assertions.
+
 ## [0.1.0] - 2026-12-14
 
 ### Added
