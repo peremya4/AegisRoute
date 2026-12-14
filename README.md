@@ -73,6 +73,9 @@ pip install -e ".[dev]"
 aegis context sync codex
 aegis context sync claude-code
 
+# Opt-in Gemini CLI JSONL capture (project folder selection and limits in docs/ARCHITECTURE.md)
+aegis context sync gemini-cli --root /path/to/chats
+
 # Or ingest local Markdown/JSON notes or Git-tracked repository docs
 aegis context ingest README.md --source local-notes
 aegis context ingest . --adapter project --source my-repo

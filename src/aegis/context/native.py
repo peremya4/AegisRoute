@@ -77,7 +77,10 @@ def source_roots(provider: str) -> list[Path]:
     if provider == "claude-desktop":
         from aegis.context.desktop_sources import default_roots
         return default_roots()
-    raise ContextError("Native capture providers: codex, claude-code, claude-desktop")
+    if provider == "gemini-cli":
+        from aegis.context.gemini import default_roots
+        return default_roots()
+    raise ContextError("Native capture providers: codex, claude-code, claude-desktop, gemini-cli")
 
 
 def text_blocks(content, *, inline=None):
@@ -142,10 +145,12 @@ def _store_file_signature(store_path: Path):
 
 
 class NativeSessionAdapter:
-    def __init__(self, provider: Literal["codex", "claude-code", "claude-desktop"], roots: list[Path] | None = None,
+    def __init__(self, provider: Literal["codex", "claude-code", "claude-desktop", "gemini-cli"], roots: list[Path] | None = None,
                  *, project: Path | None = None, namespace="local", machine=None):
-        if provider not in {"codex", "claude-code", "claude-desktop"}:
-            raise ContextError("Native capture providers: codex, claude-code, claude-desktop")
+        if provider not in {"codex", "claude-code", "claude-desktop", "gemini-cli"}:
+            raise ContextError("Native capture providers: codex, claude-code, claude-desktop, gemini-cli")
+        if provider == "gemini-cli" and project is not None:
+            raise ContextError("Gemini project hashes do not identify workspace paths; select a project chats --root instead")
         self.provider = provider
         self.roots = [checked_path(p) for p in (roots if roots is not None else source_roots(provider))]
         self.project = os.path.normcase(os.path.abspath(project)) if project else None
@@ -174,6 +179,25 @@ class NativeSessionAdapter:
             except (ContextError, OSError):
                 continue
             if is_reparse_or_symlink(root_info):
+                continue
+            if self.provider == "gemini-cli":
+                from aegis.context.gemini import session_file
+                if stat_module.S_ISREG(root_info.st_mode):
+                    if session_file(root.name):
+                        seen[root] = (root_info.st_size, root_info.st_mtime_ns)
+                elif stat_module.S_ISDIR(root_info.st_mode):
+                    try:
+                        with os.scandir(root) as entries:
+                            for entry in entries:
+                                try:
+                                    info = entry.stat(follow_symlinks=False)
+                                except OSError:
+                                    continue
+                                if (stat_module.S_ISREG(info.st_mode) and not is_reparse_or_symlink(info)
+                                        and session_file(entry.name)):
+                                    seen[Path(entry.path)] = (info.st_size, info.st_mtime_ns)
+                    except OSError:
+                        continue
                 continue
             if stat_module.S_ISREG(root_info.st_mode):
                 if root.suffix == ".jsonl" and (self.provider != "codex" or root.name.startswith("rollout-")):
@@ -398,6 +422,10 @@ class NativeSessionAdapter:
                   and info.get("originator") != "Codex Desktop"
                   and visible_codex_message(record, payload)):
                 role, identity, content = payload["role"], payload.get("id"), payload.get("content")
+        elif self.provider == "gemini-cli":
+            if record.get("type") in {"user", "gemini"}:
+                role = "user" if record["type"] == "user" else "assistant"
+                identity, content = record.get("id"), record.get("content")
         else:
             if record.get("type") == "custom-title" and isinstance(record.get("customTitle"), str):
                 info["title"] = record["customTitle"][:1000]
@@ -541,6 +569,9 @@ class NativeSessionAdapter:
         return summary
 
     def _read(self, path, previous, *, image_payloads=None, images_only=False, source_states=None, image_states=None):
+        if self.provider == "gemini-cli":
+            from aegis.context.gemini import read_session
+            return read_session(self, path, previous)
         path = checked_path(path)
         stat = path.stat()
         identity = [stat.st_dev, stat.st_ino]

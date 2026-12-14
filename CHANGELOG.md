@@ -4,6 +4,11 @@ All notable changes to AegisRoute are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Opt-in read-only Gemini CLI session JSONL capture with bounded replay of content edits, checkpoints and rewinds, existing text redaction, transactional file cursors, and background-worker support (`#12`).
+
 ## [0.2.0] - 2026-12-14
 
 ### Added

@@ -28,7 +28,7 @@ RUN_NAME = "AegisRouteContext"
 
 class Source(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    provider: Literal["codex", "claude-code", "exports", "claude-desktop"]
+    provider: Literal["codex", "claude-code", "exports", "claude-desktop", "gemini-cli"]
     roots: list[str] = Field(min_length=1, max_length=16)
     namespace: str = Field(default="local", min_length=1, max_length=200)
     project: str | None = None

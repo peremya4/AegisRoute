@@ -73,3 +73,34 @@ launchctl bootout "gui/$(id -u)" ~/Library/LaunchAgents/com.aegisroute.context.p
 
 > **POSIX file permissions:** Both templates set `UMask=0077` (`Umask` integer `63` in `launchd`) so local SQLite stores, logs, and optional POSIX encrypted-backup keyfiles (`chmod 600`) remain readable only by your user account.
 
+## 5. Opt-in Gemini CLI Capture
+
+`aegis context sync gemini-cli` reads current Gemini CLI `session-*.jsonl`
+files directly inside `~/.gemini/tmp/<project_hash>/chats/`. An explicit
+`--root /path/to/chats` (or one session file) narrows selection. It never
+recurses into subagent folders or opens settings, credential, token or cookie
+files. Gemini stores a project hash rather than an authoritative workspace
+path, so `--project` is rejected; select the project's chats folder instead.
+No Gemini capture is enabled by default.
+
+```bash
+aegis context sync gemini-cli --root /path/to/chats --store ./memory.sqlite3 --json
+aegis context capture start gemini-cli --root /path/to/chats --store ./memory.sqlite3
+```
+
+The adapter follows Gemini CLI's [session records](https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/services/chatRecordingTypes.ts)
+and [recording service](https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/services/chatRecordingService.ts).
+It imports user and Gemini visible text, including content patches and full
+history checkpoints, and replays removals, ordering and rewinds before selecting
+messages. Tool calls/results, thoughts, scratchpads and binary attachments are
+excluded; text passes through the existing secret redactor before SQLite writes.
+Source bytes and modification times remain unchanged. This is a historical
+archive: rewinds/removals do not erase messages captured by an earlier sync,
+matching the other native adapters' retention behavior.
+
+Because edits can address earlier records, changed files are replayed from the
+start; unchanged file cursors are skipped. Replay is bounded to 32 MiB per
+session and 12 MiB per line. Malformed/oversized lines are counted and skipped,
+partial final lines remain pending, and larger sessions or changed source
+bindings produce sanitized errors without committing a cursor. Legacy `.json`
+snapshots, subagents and attachment capture are not supported by this adapter.

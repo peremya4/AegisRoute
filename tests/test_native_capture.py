@@ -319,3 +319,224 @@ def test_transient_permission_error_retries_without_false_error(native_source, m
     monkeypatch.setattr(Path, "open", flaky_open)
     result = adapter.incremental_sync(store)
     assert result["errors"] == 0 and result["created"] == 1 and calls["n"] == 1
+
+
+@pytest.fixture
+def gemini_source(tmp_path):
+    root = tmp_path / "chats"
+    root.mkdir()
+    path = root / "session-2026-12-14T12-00-demo1234.jsonl"
+    append(path, {"sessionId": "gemini-session", "projectHash": "a" * 64,
+                  "startTime": "2026-12-14T12:00:00Z", "kind": "main"})
+    return path, root, SQLiteStore(tmp_path / "gemini.sqlite3")
+
+
+def gemini_message(identity, text, kind="user"):
+    return {"id": identity, "type": kind, "content": [{"text": text}],
+            "timestamp": "2026-12-14T12:01:00Z"}
+
+
+def test_gemini_visible_text_readonly_and_restart(gemini_source, monkeypatch):
+    path, root, store = gemini_source
+    secret = "sk-" + "z" * 30
+    append(path, gemini_message("u1", "Synthetic Gemini plan " + secret))
+    append(path, {**gemini_message("a1", "Visible answer", "gemini"),
+                  "content": [{"text": "Visible answer"}, {"text": "private reasoning", "thought": True},
+                              {"functionCall": {"name": "read", "args": {"path": "private"}}},
+                              {"inlineData": {"mimeType": "image/png", "data": "not-an-image"}}],
+                  "thoughts": [{"text": "private reasoning"}],
+                  "toolCalls": [{"result": "private tool output"}]})
+    append(path, gemini_message("log", "private diagnostic", "info"))
+    before = (path.read_bytes(), path.stat().st_mtime_ns)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Gemini capture must remain offline")
+    monkeypatch.setattr(socket, "socket", forbidden)
+    monkeypatch.setattr(socket, "getaddrinfo", forbidden)
+    first = NativeSessionAdapter("gemini-cli", [root]).incremental_sync(store)
+    assert first["created"] == 1 and first["messages"] == 2
+    records = store.export()
+    data = json.dumps(records)
+    assert secret not in data and "private" not in data and "not-an-image" not in data
+    assert "Visible answer" in data and "Synthetic Gemini plan" in data
+    assert (path.read_bytes(), path.stat().st_mtime_ns) == before
+    append(path, gemini_message("u2", "Followup question"))
+    restarted = NativeSessionAdapter("gemini-cli", [root])
+    assert restarted.incremental_sync(store)["updated"] == 1
+    assert store.status()["messages"] == 3
+    assert restarted.incremental_sync(store)["processed"] == 0
+    assert next(iter(store.capture_states().values()))["offset"] == path.stat().st_size
+
+
+def test_gemini_replays_patches_rewinds_and_checkpoint(gemini_source):
+    path, root, store = gemini_source
+    append(path, gemini_message("u1", "Original question"))
+    append(path, gemini_message("a1", "Stale answer", "gemini"))
+    append(path, {"$patch": {"id": "a1", "content": [{"text": "Edited answer"}],
+                              "toolCalls": [{"id": "tool", "result": "ignored tool"}]}})
+    append(path, gemini_message("u2", "Discarded question"))
+    append(path, gemini_message("a2", "Discarded answer", "gemini"))
+    append(path, {"$rewindTo": "u2"})
+    append(path, {"$patch": {"updates": [{"id": "u1", "content": "Final question"}]}})
+    append(path, gemini_message("a3", "Removed answer", "gemini"))
+    append(path, {"$patch": {"removeIds": ["a3"], "orderIds": ["a1", "u1"]}})
+    result = NativeSessionAdapter("gemini-cli", [root]).incremental_sync(store)
+    assert result["errors"] == 0 and result["messages"] == 2
+    data = json.dumps(store.export())
+    assert "Edited answer" in data and "Final question" in data
+    assert not any(s in data for s in ("Stale", "Discarded", "Removed", "ignored tool"))
+    append(path, {"$set": {"messages": [gemini_message("u3", "Checkpoint question")],
+                          "memoryScratchpad": {"workflowSummary": "private scratchpad"}}})
+    result = NativeSessionAdapter("gemini-cli", [root]).incremental_sync(store)
+    assert result["errors"] == 0 and store.status()["messages"] == 3
+    assert "private scratchpad" not in json.dumps(store.export())
+
+
+def test_gemini_partial_malformed_oversize_then_recovery(gemini_source, monkeypatch):
+    import aegis.context.gemini as gemini
+    path, root, store = gemini_source
+    monkeypatch.setattr(gemini, "MAX_LINE", 512)
+    with path.open("ab") as stream:
+        stream.write(b'not json\n[]\n')
+        stream.write(b'{"type":"info","content":"' + b"x" * 1024 + b'"}\n')
+        stream.write(json.dumps(gemini_message("u1", "Complete question")).encode() + b"\n")
+        stream.write(b'{"id":"a1","type":"gemini","content":"Partial')
+    adapter = NativeSessionAdapter("gemini-cli", [root])
+    first = adapter.incremental_sync(store)
+    assert first["errors"] == 0 and first["invalid_records"] == 2 and first["oversize_records"] == 1
+    assert first["pending_files"] == 1 and store.status()["messages"] == 1
+    with path.open("ab") as stream:
+        stream.write(b' answer"}\n')
+    second = NativeSessionAdapter("gemini-cli", [root]).incremental_sync(store)
+    assert second["errors"] == 0 and second["pending_files"] == 0
+    assert store.status()["messages"] == 2 and store.query("Partial")["results"]
+
+
+def test_gemini_discovery_only_explicit_session_files(gemini_source, monkeypatch):
+    path, root, store = gemini_source
+    append(path, gemini_message("u1", "Allowed question"))
+    for name in ("oauth_creds.json", "settings.json", "session-old.json", "credentials.jsonl", "logs.jsonl"):
+        (root / name).write_text("must not open", encoding="utf-8")
+    sub = root / "subagents"
+    sub.mkdir()
+    (sub / path.name).write_bytes(path.read_bytes())
+    original = Path.open
+    def guarded(p, *args, **kwargs):
+        if p.parent == root and p != path:
+            raise AssertionError("unrelated source opened")
+        return original(p, *args, **kwargs)
+    monkeypatch.setattr(Path, "open", guarded)
+    adapter = NativeSessionAdapter("gemini-cli", [root])
+    assert adapter.discover() == [path]
+    assert adapter.incremental_sync(store)["created"] == 1
+    assert NativeSessionAdapter("gemini-cli", [root / "credentials.jsonl"]).discover() == []
+
+
+def test_gemini_default_roots_and_explicit_project_selection(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    chats = home / ".gemini" / "tmp" / ("a" * 64) / "chats"
+    chats.mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", lambda: home)
+    from aegis.context.native import source_roots
+    assert source_roots("gemini-cli") == [chats]
+    from aegis.context.safety import ContextError
+    with pytest.raises(ContextError, match="project"):
+        NativeSessionAdapter("gemini-cli", [chats], project=tmp_path)
+
+
+@pytest.mark.parametrize("header", [
+    {"sessionId": "invalid session", "projectHash": "b" * 64},
+    {"sessionId": "gemini-session"},
+    {"sessionId": "gemini-session", "projectHash": "b" * 64, "kind": "subagent"},
+])
+def test_gemini_unrecognized_header_does_not_commit(tmp_path, header):
+    path = tmp_path / "session-demo.jsonl"
+    append(path, header)
+    append(path, gemini_message("u1", "Must not import"))
+    store = SQLiteStore(tmp_path / "store.sqlite3")
+    result = NativeSessionAdapter("gemini-cli", [path]).incremental_sync(store)
+    assert result["errors"] == 1 and store.capture_states() == {}
+    assert store.status()["messages"] == 0
+
+
+def test_gemini_changed_session_identity_does_not_commit(gemini_source):
+    path, root, store = gemini_source
+    append(path, gemini_message("u1", "Uncommitted question"))
+    append(path, {"$set": {"sessionId": "other-session"}})
+    result = NativeSessionAdapter("gemini-cli", [root]).incremental_sync(store)
+    assert result["errors"] == 1 and not store.capture_states()
+
+
+def test_gemini_cli_and_capture_configuration(gemini_source):
+    path, root, store = gemini_source
+    append(path, gemini_message("u1", "CLI question"))
+    result = CliRunner().invoke(app, ["context", "sync", "gemini-cli", "--root", str(root),
+                                    "--store", str(store.path), "--json"])
+    assert result.exit_code == 0, result.stdout
+    assert json.loads(result.stdout)["messages"] == 1
+    from aegis.context.startup import Source
+    assert Source(provider="gemini-cli", roots=[str(root)]).adapter().provider == "gemini-cli"
+    assert control_paths(store.path, "gemini-cli")["lock"].name.endswith("gemini-cli.capture.lock")
+
+
+def test_gemini_partial_header_and_session_limit(gemini_source, monkeypatch):
+    import aegis.context.gemini as gemini
+    path, root, store = gemini_source
+    header = path.read_bytes()
+    path.write_bytes(header[:20])
+    first = NativeSessionAdapter("gemini-cli", [root]).incremental_sync(store)
+    assert first["errors"] == 0 and first["pending_files"] == 1
+    with path.open("ab") as stream:
+        stream.write(header[20:])
+    append(path, gemini_message("u1", "Complete after header"))
+    assert NativeSessionAdapter("gemini-cli", [root]).incremental_sync(store)["created"] == 1
+    states = store.capture_states()
+    append(path, gemini_message("u2", "Beyond replay budget"))
+    monkeypatch.setattr(gemini, "MAX_SESSION", path.stat().st_size - 1)
+    result = NativeSessionAdapter("gemini-cli", [root]).incremental_sync(store)
+    assert result["errors"] == 1 and store.capture_states() == states
+    assert store.status()["messages"] == 1
+
+
+def test_gemini_existing_path_guard_refusal_is_preserved(gemini_source, monkeypatch):
+    import aegis.context.gemini as gemini
+    from aegis.context.safety import ContextError
+    path, root, store = gemini_source
+    append(path, gemini_message("u1", "Guarded question"))
+    adapter = NativeSessionAdapter("gemini-cli", [root])
+    def refuse(p):
+        raise ContextError("Path guard refused source")
+    monkeypatch.setattr(gemini, "checked_path", refuse)
+    assert adapter.incremental_sync(store)["errors"] == 1
+    assert store.capture_states() == {}
+
+
+def test_gemini_background_worker_starts_captures_and_stops(gemini_source, retained_capture_launchers):
+    path, root, store = gemini_source
+    adapter = NativeSessionAdapter("gemini-cli", [root])
+    status = start_capture(adapter, store, interval=0.1)
+    try:
+        assert status["state"] in {"starting", "running"}
+        append(path, gemini_message("u1", "Background Gemini question"))
+        deadline = time.monotonic() + 5
+        while not store.query("Background")["results"] and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert store.query("Background")["results"]
+    finally:
+        stop_capture(store, "gemini-cli")
+        deadline = time.monotonic() + 5
+        while capture_status(store.path, "gemini-cli")["state"] != "stopped" and time.monotonic() < deadline:
+            time.sleep(0.05)
+    assert capture_status(store.path, "gemini-cli")["state"] == "stopped"
+
+
+@pytest.mark.parametrize("header", [
+    {"sessionId": "sk-" + "z" * 30, "projectHash": "a" * 64},
+    {"sessionId": "gemini-session", "projectHash": "sk-" + "z" * 30},
+])
+def test_gemini_unrecognized_identity_never_reaches_cursor(tmp_path, header):
+    path = tmp_path / "session-demo.jsonl"
+    append(path, header)
+    append(path, gemini_message("u1", "Synthetic question"))
+    store = SQLiteStore(tmp_path / "store.sqlite3")
+    result = NativeSessionAdapter("gemini-cli", [path]).incremental_sync(store)
+    assert result["errors"] == 1 and store.capture_states() == {}
