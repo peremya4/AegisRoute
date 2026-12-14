@@ -15,6 +15,8 @@ from aegis.context.store import SQLiteStore
 from aegis.mcp.server import AegisMCPServer, PROTOCOL_VERSION, render_mcp_client_config, resolve_mcp_command
 from aegis.mcp import server as mcp_server
 from aegis.orchestration.handoff import create_handoff_bundle
+from aegis.orchestration import handoff as saved_handoffs
+from aegis.context.safety import ContextError
 
 
 def _seed(store_path: Path) -> str:
@@ -270,6 +272,49 @@ def test_mcp_saved_handoff_io_errors_are_clean(saved_handoff, monkeypatch, name,
     result = _call_saved_tool(server, name, arguments)
     assert result["isError"] is True
     assert json.loads(result["content"][0]["text"]) == {"error": message}
+
+
+@pytest.mark.parametrize("name, leaf", [
+    ("handoff_list", ""), ("handoff_list", "meta.json"),
+    ("handoff_read", "meta.json"), ("handoff_read", "handoff.md"),
+])
+def test_mcp_saved_handoffs_respect_path_guard_before_reading(saved_handoff, monkeypatch, name, leaf):
+    server, meta, root = saved_handoff
+    rejected = root / meta["handoff_id"]
+    if leaf:
+        rejected = rejected / leaf
+    original = saved_handoffs.checked_path
+    checked = []
+    def guard(path):
+        checked.append(path)
+        if path == rejected:
+            raise ContextError("Refused fixture path")
+        return original(path)
+    monkeypatch.setattr(saved_handoffs, "checked_path", guard)
+    before = _bundle_snapshot(root)
+    result = _call_saved_tool(server, name, {"handoff_id": meta["handoff_id"]})
+    assert rejected in checked
+    assert result["isError"] is True
+    assert json.loads(result["content"][0]["text"]) == {"error": "Refused fixture path"}
+    assert _bundle_snapshot(root) == before
+
+
+@pytest.mark.parametrize("metadata", [[], None, "invalid", 42, True, {}])
+def test_mcp_saved_handoff_bad_metadata_does_not_end_stdio(saved_handoff, metadata):
+    server, meta, root = saved_handoff
+    (root / meta["handoff_id"] / "meta.json").write_text(json.dumps(metadata), encoding="utf-8")
+    before = _bundle_snapshot(root)
+    request = {"jsonrpc": "2.0", "id": 30, "method": "tools/call",
+               "params": {"name": "handoff_read", "arguments": {"handoff_id": meta["handoff_id"]}}}
+    next_request = {"jsonrpc": "2.0", "id": 31, "method": "tools/list"}
+    incoming = io.BytesIO((json.dumps(request) + "\n" + json.dumps(next_request) + "\n").encode())
+    outgoing = io.BytesIO()
+    assert server.serve_stdio(incoming, outgoing) == 0
+    first, second = [json.loads(line) for line in outgoing.getvalue().splitlines()]
+    assert first["id"] == 30 and first["result"]["isError"] is True
+    assert "metadata" in first["result"]["content"][0]["text"]
+    assert second["id"] == 31 and second["result"]["tools"]
+    assert _bundle_snapshot(root) == before
 
 
 @pytest.mark.parametrize("framing", ["newline", "content-length"])
