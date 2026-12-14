@@ -93,9 +93,12 @@ def list_handoff_bundles(*, handoffs_dir: Path | None = None, limit: int = 20) -
         return []
     bundles = []
     for entry in sorted(root.iterdir(), key=lambda p: p.name, reverse=True):
-        if not entry.is_dir() or not HANDOFF_ID_RE.fullmatch(entry.name):
+        if not HANDOFF_ID_RE.fullmatch(entry.name):
             continue
-        meta_path = entry / "meta.json"
+        entry = checked_path(entry)
+        if not entry.is_dir():
+            continue
+        meta_path = checked_path(entry / "meta.json")
         if not meta_path.is_file():
             continue
         try:
@@ -113,11 +116,13 @@ def read_handoff_bundle(handoff_id: str, *, handoffs_dir: Path | None = None) ->
     hid = _validate_handoff_id(handoff_id)
     root = checked_path(handoffs_dir or default_handoffs_dir())
     bundle_dir = checked_path(root / hid)
-    meta_path = bundle_dir / "meta.json"
-    markdown_path = bundle_dir / "handoff.md"
+    meta_path = checked_path(bundle_dir / "meta.json")
+    markdown_path = checked_path(bundle_dir / "handoff.md")
     if not meta_path.is_file() or not markdown_path.is_file():
         raise ContextError(f"Handoff bundle {hid!r} not found")
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    if not isinstance(meta, dict) or meta.get("handoff_id") != hid:
+        raise ContextError(f"Handoff bundle {hid!r} has invalid metadata")
     raw = markdown_path.read_bytes()
     actual_sha = hashlib.sha256(raw).hexdigest()
     if meta.get("sha256") != actual_sha:

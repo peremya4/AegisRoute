@@ -23,6 +23,7 @@ from aegis.config.loader import ConfigError, load_policy
 from aegis.context.safety import ContextError
 from aegis.context.store import SQLiteStore, default_store
 from aegis.context.transfer import handoff as build_handoff_markdown
+from aegis.orchestration.handoff import list_handoff_bundles, read_handoff_bundle
 from aegis.proxy.client import check_proxy_reachable
 from aegis.routing.engine import explain as explain_domain
 
@@ -94,6 +95,27 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "provider": {"type": "string", "description": "Optional source provider filter"},
                 "budget": {"type": "integer", "minimum": 256, "maximum": 100000, "default": 12000},
             },
+        },
+    },
+    {
+        "name": "handoff_list",
+        "description": "List saved local handoff bundle metadata, newest IDs first. Does not create bundles or verify their content checksums; use handoff_read to verify and read one.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 20},
+            },
+        },
+    },
+    {
+        "name": "handoff_read",
+        "description": "Read a saved local handoff bundle by ID, verifying its SHA-256 checksum. Returns metadata and Markdown content without modifying files or sending it to another agent.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "handoff_id": {"type": "string", "description": "Exact bundle ID from handoff_list"},
+            },
+            "required": ["handoff_id"],
         },
     },
     {
@@ -214,6 +236,24 @@ class AegisMCPServer:
                     budget=int(args.get("budget", 12_000)),
                 )
                 return {"content": [{"type": "text", "text": markdown}], "isError": False}
+
+            if name == "handoff_list":
+                limit = args.get("limit", 20)
+                if type(limit) is not int or not 1 <= limit <= 200:
+                    return self._tool_error("limit must be an integer between 1 and 200")
+                try:
+                    return self._tool_json(list_handoff_bundles(limit=limit))
+                except OSError:
+                    return self._tool_error("Unable to list saved handoff bundles")
+
+            if name == "handoff_read":
+                handoff_id = args.get("handoff_id")
+                if not isinstance(handoff_id, str) or not handoff_id.strip():
+                    return self._tool_error("handoff_id must be a non-empty string")
+                try:
+                    return self._tool_json(read_handoff_bundle(handoff_id))
+                except OSError:
+                    return self._tool_error("Unable to read saved handoff bundle")
 
             if name == "explain_route":
                 domain = args.get("domain")
