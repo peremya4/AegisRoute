@@ -1,0 +1,16 @@
+# Copy to ~/.config/systemd/user/aegis-route-capture.service and update the venv path.
+# Replace `codex` with `claude-code` or duplicate the unit for multiple providers.
+[Unit]
+Description=AegisRoute local read-only context capture watcher
+After=default.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/share/AegisRoute/venv/bin/aegis context capture start codex --foreground --interval 15
+Restart=on-failure
+RestartSec=5
+UMask=0077
+UnsetEnvironment=ANTHROPIC_API_KEY OPENAI_API_KEY CLAUDE_CODE_OAUTH_TOKEN
+
+[Install]
+WantedBy=default.target

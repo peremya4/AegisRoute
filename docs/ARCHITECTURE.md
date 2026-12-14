@@ -23,3 +23,53 @@ AegisRoute is structured around three cleanly decoupled layers so developers can
 - **Vendor-Neutral External Proxy (`proxy/client.py`):** Accepts any user-supplied `http://`, `https://`, `socks5://`, or `socks5h://` endpoint (no embedded credentials). Provides non-invasive local TCP reachability checks and clean `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`/`NO_PROXY` environment generation.
 - **Deterministic Routing Engine (`config/`, `routing/`):** Pure-Python domain grammar (`exact`, `.suffix`, `*.subdomains`), priority resolution, and `require_proxy` overlap validation—zero DNS lookups during offline evaluation.
 - **Read-Only Doctor (`diagnostics/`):** Inspects local config, optional external proxy TCP reachability, and read-only host indicators; performs outbound probes only when `--online` is explicitly passed.
+
+---
+
+## 4. Cross-Platform Background Supervision
+
+AegisRoute's watchers run in read-only polling mode without elevated privileges.
+
+### Windows (Built-in Logon Supervision)
+
+Use the preview-first CLI workflow (no registry or config changes until `--apply` is passed):
+
+```powershell
+aegis context capture autostart enable --provider codex --provider claude-code
+aegis context capture autostart enable --provider codex --provider claude-code --apply
+aegis status
+```
+
+### Linux (`systemd --user`)
+
+Copy [scripts/aegis-route-capture.service.example](../scripts/aegis-route-capture.service.example) for local transcript capture (or [scripts/aegis-route-context.service.example](../scripts/aegis-route-context.service.example) on a remote SSH dev host):
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp scripts/aegis-route-capture.service.example ~/.config/systemd/user/aegis-route-capture.service
+# Update the venv path in ExecStart if needed
+systemctl --user daemon-reload
+systemctl --user enable --now aegis-route-capture.service
+journalctl --user -u aegis-route-capture.service -f
+```
+
+### macOS (`launchd` User Agent)
+
+Copy [scripts/com.aegisroute.context.plist.example](../scripts/com.aegisroute.context.plist.example) into `~/Library/LaunchAgents/`:
+
+```bash
+mkdir -p ~/Library/LaunchAgents ~/Library/Logs/AegisRoute
+cp scripts/com.aegisroute.context.plist.example ~/Library/LaunchAgents/com.aegisroute.context.plist
+# Replace YOUR_USER and verify the venv path to `aegis`
+plutil -lint ~/Library/LaunchAgents/com.aegisroute.context.plist
+launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.aegisroute.context.plist
+```
+
+To stop and unload cleanly:
+
+```bash
+launchctl bootout "gui/$(id -u)" ~/Library/LaunchAgents/com.aegisroute.context.plist
+```
+
+> **POSIX file permissions:** Both templates set `UMask=0077` (`Umask` integer `63` in `launchd`) so local SQLite stores, logs, and optional POSIX encrypted-backup keyfiles (`chmod 600`) remain readable only by your user account.
+

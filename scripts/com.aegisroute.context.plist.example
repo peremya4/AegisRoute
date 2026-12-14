@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Replace YOUR_USER with your macOS username and update the venv path before loading. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.aegisroute.context</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/YOUR_USER/.local/share/AegisRoute/venv/bin/aegis</string>
+        <string>context</string>
+        <string>capture</string>
+        <string>start</string>
+        <string>codex</string>
+        <string>--foreground</string>
+        <string>--interval</string>
+        <string>15</string>
+    </array>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+
+    <!-- 0077 octal (63 decimal) keeps SQLite stores and logs owner-only. -->
+    <key>Umask</key>
+    <integer>63</integer>
+
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+
+    <key>StandardOutPath</key>
+    <string>/Users/YOUR_USER/Library/Logs/AegisRoute/capture.out.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>/Users/YOUR_USER/Library/Logs/AegisRoute/capture.err.log</string>
+</dict>
+</plist>
