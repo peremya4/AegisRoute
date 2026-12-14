@@ -18,7 +18,7 @@ from aegis.context.store import SQLiteStore
 
 def control_paths(store, provider):
     path = checked_path(store)
-    if provider not in {"codex", "claude-code", "exports", "claude-desktop", "claude-science", "claude-science-attachments", "claude-science-files"}:
+    if provider not in {"codex", "claude-code", "exports", "claude-desktop", "gemini-cli", "claude-science", "claude-science-attachments", "claude-science-files"}:
         raise ContextError("Unknown capture provider")
     base = path.with_name(path.name + "." + provider + ".capture")
     return {name: checked_path(Path(str(base) + suffix))
@@ -245,7 +245,7 @@ def stop_capture(store, provider, *, expected_instance=None):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--provider", choices=["codex", "claude-code", "exports", "claude-desktop"], required=True)
+    parser.add_argument("--provider", choices=["codex", "claude-code", "exports", "claude-desktop", "gemini-cli"], required=True)
     parser.add_argument("--store", type=Path, required=True)
     parser.add_argument("--root", type=Path, action="append")
     parser.add_argument("--namespace", default="local")

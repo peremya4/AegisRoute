@@ -26,6 +26,7 @@ CAPABILITIES = (
     Capability("codex", "local_source", True, "Native Desktop/CLI rollout capture beside the agent; local or approved SSH delivery"),
     Capability("exports", "export_import", True, "Official user-downloaded conversation export archive watcher and ingestion"),
     Capability("claude-desktop", "local_source", True, "Native transcripts mirrored in local Claude Desktop agent session folders"),
+    Capability("gemini-cli", "local_source", True, "Opt-in read-only Gemini CLI session JSONL; bounded replay on change"),
 )
 
 

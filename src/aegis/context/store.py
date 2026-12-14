@@ -240,9 +240,16 @@ class SQLiteStore:
         existing = db.execute("SELECT data FROM conversations WHERE id=?", (delta.local_id,)).fetchone()
         if existing:
             previous = NormalizedConversation.model_validate_json(existing[0])
-            merged = {m.id: m for m in previous.conversation.messages}
-            merged.update({m.id: m for m in delta.conversation.messages})
-            delta.conversation.messages = list(merged.values())
+            if delta.adapter == "gemini-cli":
+                # Replay defines the current order. Retain historical messages
+                # outside that view, then append the reconstructed live sequence.
+                current = {m.id for m in delta.conversation.messages}
+                historical = [m for m in previous.conversation.messages if m.id not in current]
+                delta.conversation.messages = historical + delta.conversation.messages
+            else:
+                merged = {m.id: m for m in previous.conversation.messages}
+                merged.update({m.id: m for m in delta.conversation.messages})
+                delta.conversation.messages = list(merged.values())
             delta.conversation.items = previous.conversation.items
             delta.conversation.created_at = previous.conversation.created_at or delta.conversation.created_at
         delta = NormalizedConversation.model_validate(delta.model_dump(mode="json"))

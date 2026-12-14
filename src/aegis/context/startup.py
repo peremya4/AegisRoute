@@ -28,11 +28,17 @@ RUN_NAME = "AegisRouteContext"
 
 class Source(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    provider: Literal["codex", "claude-code", "exports", "claude-desktop"]
-    roots: list[str] = Field(min_length=1, max_length=16)
+    provider: Literal["codex", "claude-code", "exports", "claude-desktop", "gemini-cli"]
+    roots: list[str] = Field(max_length=16)
     namespace: str = Field(default="local", min_length=1, max_length=200)
     project: str | None = None
     interval: float = Field(default=2, ge=0.1, le=60)
+
+    @model_validator(mode="after")
+    def selected_roots(self):
+        if not self.roots and self.provider != "gemini-cli":
+            raise ValueError("Explicit roots are required for this provider")
+        return self
 
     def adapter(self):
         if self.provider == "exports":

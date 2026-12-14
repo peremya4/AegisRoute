@@ -88,7 +88,7 @@ class Origin(StrictModel):
 
 
 class NormalizedConversation(StrictModel):
-    adapter: Literal["generic", "project", "codex", "claude-code", "browser", "provider-export", "claude-desktop", "claude-science"]
+    adapter: Literal["generic", "project", "codex", "claude-code", "browser", "provider-export", "claude-desktop", "claude-science", "gemini-cli"]
     namespace: str = Field(min_length=1, max_length=200)
     provider: str = Field(min_length=1, max_length=100)
     source_ref: str = Field(min_length=1, max_length=1000)
