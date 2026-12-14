@@ -131,3 +131,28 @@ def test_route_candidates_prefers_longest_prefix_and_lowest_metric():
     }
     chosen = route_candidates("203.0.113.42", state)
     assert len(chosen) == 1 and chosen[0]["interface"] == "Specific"
+
+
+def test_online_probe_supports_verified_socks5h_proxy(monkeypatch, policy_factory, local_state):
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(1)
+    port = sock.getsockname()[1]
+    calls = []
+
+    def fake_probe(endpoint, proxy_url, timeout, family):
+        calls.append((endpoint, proxy_url, family))
+        return {"status": "ok", "detail": "Synthetic SOCKS5H probe", "actual_outbound": "unknown"}
+
+    monkeypatch.setattr(transport, "run_probe", fake_probe)
+    try:
+        cfg = policy_factory(providers=[provider()], proxy={"url": f"socks5h://127.0.0.1:{port}"})
+        report = doctor(cfg, online=True, provider_id="example-api")
+        assert calls[-1] == ("https://v1.api.example.com/", f"socks5h://127.0.0.1:{port}", None)
+        check = next(c for c in report.checks if c.name == "provider v1.api.example.com")
+        assert check.status == "ok"
+        assert check.data["transport"] == "explicit SOCKS5H proxy (remote DNS)"
+        assert report.exit_code == 0
+    finally:
+        sock.close()
+

@@ -9,10 +9,12 @@ AegisRoute runs **completely direct by default** with zero proxy requirements. F
 
 ## Supported Proxy Schemes
 
-- `http://host:port`
-- `https://host:port`
-- `socks5://host:port`
-- `socks5h://host:port`
+- `http://host:port` (supported for env injection, TCP reachability, and `--online` HTTPS CONNECT probes)
+- `https://host:port` (supported for env injection and TCP reachability)
+- `socks5://host:port` (supported for env injection, TCP reachability, and `--online` RFC 1928 probes with local DNS resolution)
+- `socks5h://host:port` (supported for env injection, TCP reachability, and `--online` RFC 1928 probes with remote hostname resolution via ATYP `0x03`)
+
+Online diagnostic probes (`aegis doctor --online`) use a minimal Python stdlib implementation with no-auth (`0x00`) SOCKS5 handshakes, strict per-probe timeouts, no ambient proxy discovery, and no redirect following.
 
 ## Configuring an Optional External Proxy
 

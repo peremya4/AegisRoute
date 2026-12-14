@@ -143,11 +143,22 @@ def doctor(config: LoadedPolicy | None, *, online=False, provider_id=None, confi
 
     settings = config.policy.diagnostics
     deadline = time.monotonic() + settings.online_deadline
-    http_proxy_for_probe = (
+    probe_proxy_scheme = urlsplit(proxy_url).scheme.lower() if proxy_url else ""
+    supported_probe_proxy = (
         proxy_url
-        if proxy_url and urlsplit(proxy_url).scheme == "http" and proxy_reachable
+        if proxy_url and probe_proxy_scheme in {"http", "socks5", "socks5h"} and proxy_reachable
         else None
     )
+
+    def _transport_label(via_proxy: str | None) -> str:
+        if not via_proxy:
+            return "OS route (direct)"
+        scheme = urlsplit(via_proxy).scheme.lower()
+        if scheme == "socks5h":
+            return "explicit SOCKS5H proxy (remote DNS)"
+        if scheme == "socks5":
+            return "explicit SOCKS5 proxy (local DNS)"
+        return "explicit HTTP CONNECT proxy"
 
     def probe(name, endpoint, via_proxy, expected, family=None):
         remaining = deadline - time.monotonic()
@@ -155,7 +166,7 @@ def doctor(config: LoadedPolicy | None, *, online=False, provider_id=None, confi
             "purpose": name,
             "endpoint": endpoint,
             "expected_action": expected,
-            "transport": "explicit HTTP CONNECT proxy" if via_proxy else "OS route (direct)",
+            "transport": _transport_label(via_proxy),
             "actual_outbound": "unknown",
         }
         if remaining <= 0:
@@ -168,11 +179,11 @@ def doctor(config: LoadedPolicy | None, *, online=False, provider_id=None, confi
 
     for family, endpoint in ((4, settings.ipv4_endpoint), (6, settings.ipv6_endpoint)):
         decision = explain(config, urlsplit(endpoint).hostname)
-        if decision.action == Action.BLOCK or (decision.action == Action.PROXY and not http_proxy_for_probe):
+        if decision.action == Action.BLOCK or (decision.action == Action.PROXY and not supported_probe_proxy):
             report.add(
                 f"external IPv{family}",
                 "not_checked",
-                "Blocked or HTTP proxy prerequisites unverified",
+                "Blocked or proxy prerequisites unverified",
                 endpoint=endpoint,
                 purpose=f"external IPv{family}",
                 expected_action=decision.action.value,
@@ -180,7 +191,7 @@ def doctor(config: LoadedPolicy | None, *, online=False, provider_id=None, confi
                 actual_outbound="unknown",
             )
         else:
-            via = http_proxy_for_probe if decision.action == Action.PROXY else None
+            via = supported_probe_proxy if decision.action == Action.PROXY else None
             probe(f"external IPv{family}", endpoint, via, decision.action.value, family)
 
     if provider_id is None:
@@ -191,11 +202,11 @@ def doctor(config: LoadedPolicy | None, *, online=False, provider_id=None, confi
     for domain in provider.probe_domains:
         decision = explain(config, domain)
         needs_proxy = provider.require_proxy or decision.action == Action.PROXY
-        if decision.action == Action.BLOCK or (needs_proxy and not http_proxy_for_probe):
+        if decision.action == Action.BLOCK or (needs_proxy and not supported_probe_proxy):
             report.add(
                 "provider " + domain,
                 "not_checked",
-                "Blocked or HTTP proxy prerequisites unverified; no request made",
+                "Blocked or proxy prerequisites unverified; no request made",
                 purpose="Endpoint TLS/HTTP reachability",
                 endpoint="https://" + domain + "/",
                 expected_action=decision.action.value,
@@ -203,7 +214,7 @@ def doctor(config: LoadedPolicy | None, *, online=False, provider_id=None, confi
                 actual_outbound="unknown",
             )
             continue
-        via = http_proxy_for_probe if needs_proxy else None
+        via = supported_probe_proxy if needs_proxy else None
         probe("provider " + domain, "https://" + domain + "/", via, decision.action.value)
 
     if not provider.probe_domains:
