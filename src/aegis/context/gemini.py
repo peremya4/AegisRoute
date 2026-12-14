@@ -60,15 +60,21 @@ def read_session(adapter, path, previous):
     records, info = {}, {}
     offset, discarding, consumed = 0, False, 0
 
-    def add(record, start):
+    def add(record, start, target=None):
         if not isinstance(record, dict):
             raise ValueError("Invalid Gemini message")
         identity = record.get("id")
-        if isinstance(identity, str) and 0 < len(identity) <= 200:
-            # Store only the fields used for visible-message normalization.
-            records[identity] = ({"id": identity, "type": record.get("type"),
-                                  "content": visible_content(record.get("content")),
-                                  "timestamp": record.get("timestamp")}, start)
+        if not isinstance(identity, str) or not 0 < len(identity) <= 200:
+            raise ValueError("Invalid Gemini message identity")
+        if (record.get("type") not in {"user", "gemini", "info", "error", "warning"}
+                or not isinstance(record.get("content"), (str, list, dict))):
+            raise ValueError("Invalid Gemini message shape")
+        if target is None:
+            target = records
+        # Store only the fields used for visible-message normalization.
+        target[identity] = ({"id": identity, "type": record["type"],
+                             "content": visible_content(record["content"]),
+                             "timestamp": record.get("timestamp")}, start)
 
     def patch(update, start):
         if isinstance(update, dict) and isinstance(update.get("id"), str):
@@ -156,9 +162,10 @@ def read_session(adapter, path, previous):
                         tail = {key: records[key] for key in order if isinstance(key, str) and key in records}
                         records = {**{key: value for key, value in records.items() if key not in tail}, **tail}
                 elif "messages" in metadata and isinstance(metadata["messages"], list):
-                    records.clear()
+                    replacement = {}
                     for message in metadata["messages"]:
-                        add(message, start)
+                        add(message, start, replacement)
+                    records = replacement
                 elif "id" in record:
                     add(record, start)
             except ContextError:

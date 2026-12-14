@@ -540,3 +540,98 @@ def test_gemini_unrecognized_identity_never_reaches_cursor(tmp_path, header):
     store = SQLiteStore(tmp_path / "store.sqlite3")
     result = NativeSessionAdapter("gemini-cli", [path]).incremental_sync(store)
     assert result["errors"] == 1 and store.capture_states() == {}
+
+
+def test_gemini_default_discovery_refreshes_after_empty_start(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(Path, "home", lambda: home)
+    adapter = NativeSessionAdapter("gemini-cli")
+    store = SQLiteStore(tmp_path / "store.sqlite3")
+    assert adapter.incremental_sync(store)["discovered"] == 0
+    for i, letter in enumerate(("a", "b"), 1):
+        chats = home / ".gemini" / "tmp" / (letter * 64) / "chats"
+        chats.mkdir(parents=True)
+        path = chats / "session-demo.jsonl"
+        append(path, {"sessionId": "gemini-" + letter, "projectHash": letter * 64})
+        append(path, gemini_message("u1", "Discovered project " + letter))
+        assert adapter.incremental_sync(store)["discovered"] == i
+    assert store.status()["conversations"] == 2
+    explicit = NativeSessionAdapter("gemini-cli", [chats])
+    assert explicit.incremental_sync(SQLiteStore(tmp_path / "explicit.sqlite3"))["discovered"] == 1
+
+
+def test_gemini_default_selection_survives_worker_configuration(tmp_path, monkeypatch):
+    from aegis.context.startup import Source
+    from aegis.context.watch import adapter_configuration
+    from pydantic import ValidationError
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(Path, "home", lambda: home)
+    adapter = NativeSessionAdapter("gemini-cli")
+    roots = adapter_configuration(adapter, 1)["roots"]
+    # Empty roots serialize default discovery, not the folders present at startup.
+    assert roots == []
+    restarted = Source(provider="gemini-cli", roots=roots).adapter()
+    chats = home / ".gemini" / "tmp" / ("a" * 64) / "chats"
+    chats.mkdir(parents=True)
+    append(chats / "session-demo.jsonl", {"sessionId": "gemini-a", "projectHash": "a" * 64})
+    assert restarted.discover() == [chats / "session-demo.jsonl"]
+    with pytest.raises(ValidationError):
+        Source(provider="codex", roots=[])
+
+
+def test_gemini_later_order_patch_updates_archive_and_retains_history(gemini_source):
+    path, root, store = gemini_source
+    append(path, gemini_message("retired", "Archived question"))
+    append(path, gemini_message("u1", "Current question"))
+    append(path, gemini_message("a1", "Current answer", "gemini"))
+    NativeSessionAdapter("gemini-cli", [root]).incremental_sync(store)
+    append(path, {"$patch": {"removeIds": ["retired"], "orderIds": ["a1", "u1"]}})
+    result = NativeSessionAdapter("gemini-cli", [root]).incremental_sync(store)
+    assert result["updated"] == 1
+    records = store.export()["records"]
+    assert [m["id"] for m in records[0]["conversation"]["messages"]] == ["retired", "a1", "u1"]
+
+
+@pytest.mark.parametrize("entry", [
+    None, [], {}, {"id": "", "type": "user", "content": "bad"},
+    {"id": "bad"}, {"id": "bad", "type": "user"}, {"id": "bad", "type": "user", "content": None},
+])
+def test_gemini_invalid_checkpoint_preserves_preceding_history(gemini_source, entry):
+    path, root, store = gemini_source
+    append(path, gemini_message("u1", "Preserved question"))
+    append(path, {"$set": {"messages": [gemini_message("would-replace", "Must not partially apply"), entry]}})
+    result = NativeSessionAdapter("gemini-cli", [root]).incremental_sync(store)
+    assert result["errors"] == 0 and result["invalid_records"] == 1
+    assert store.status()["messages"] == 1
+    assert store.query("Preserved")["results"]
+    assert not store.query("partially")["results"]
+    assert NativeSessionAdapter("gemini-cli", [root]).incremental_sync(store)["processed"] == 0
+
+
+def test_gemini_default_background_discovers_project_created_later(tmp_path, monkeypatch, retained_capture_launchers):
+    home = tmp_path / "isolated-home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setattr(Path, "home", lambda: home)
+    store = SQLiteStore(tmp_path / "store.sqlite3")
+    adapter = NativeSessionAdapter("gemini-cli")
+    start_capture(adapter, store, interval=0.1)
+    try:
+        chats = home / ".gemini" / "tmp" / ("a" * 64) / "chats"
+        chats.mkdir(parents=True)
+        path = chats / "session-demo.jsonl"
+        append(path, {"sessionId": "gemini-a", "projectHash": "a" * 64})
+        append(path, gemini_message("u1", "Created after worker startup"))
+        deadline = time.monotonic() + 5
+        while not store.query("startup")["results"] and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert store.query("startup")["results"]
+    finally:
+        stop_capture(store, "gemini-cli")
+        deadline = time.monotonic() + 5
+        while capture_status(store.path, "gemini-cli")["state"] != "stopped" and time.monotonic() < deadline:
+            time.sleep(0.05)
+    assert capture_status(store.path, "gemini-cli")["state"] == "stopped"

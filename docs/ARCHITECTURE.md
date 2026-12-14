@@ -81,7 +81,10 @@ files directly inside `~/.gemini/tmp/<project_hash>/chats/`. An explicit
 recurses into subagent folders or opens settings, credential, token or cookie
 files. Gemini stores a project hash rather than an authoritative workspace
 path, so `--project` is rejected; select the project's chats folder instead.
-No Gemini capture is enabled by default.
+Default discovery refreshes project folders on every poll, including after an
+empty start. Empty Gemini roots in worker/startup configuration preserve this
+default discovery; a nonempty explicit root list stays fixed. No Gemini capture
+is enabled by default.
 
 ```bash
 aegis context sync gemini-cli --root /path/to/chats --store ./memory.sqlite3 --json
@@ -92,7 +95,9 @@ The adapter follows Gemini CLI's [session records](https://github.com/google-gem
 and [recording service](https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/services/chatRecordingService.ts).
 It imports user and Gemini visible text, including content patches and full
 history checkpoints, and replays removals, ordering and rewinds before selecting
-messages. Tool calls/results, thoughts, scratchpads and binary attachments are
+messages. Malformed checkpoints are rejected before replacing valid replay
+history. Later order patches update the archived live sequence while retaining
+previously captured historical messages before it. Tool calls/results, thoughts, scratchpads and binary attachments are
 excluded; text passes through the existing secret redactor before SQLite writes.
 Source bytes and modification times remain unchanged. This is a historical
 archive: rewinds/removals do not erase messages captured by an earlier sync,

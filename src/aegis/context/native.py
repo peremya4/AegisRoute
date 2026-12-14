@@ -152,7 +152,9 @@ class NativeSessionAdapter:
         if provider == "gemini-cli" and project is not None:
             raise ContextError("Gemini project hashes do not identify workspace paths; select a project chats --root instead")
         self.provider = provider
-        self.roots = [checked_path(p) for p in (roots if roots is not None else source_roots(provider))]
+        self._default_gemini_roots = provider == "gemini-cli" and not roots
+        selected_roots = [] if self._default_gemini_roots else (roots if roots is not None else source_roots(provider))
+        self.roots = [checked_path(p) for p in selected_roots]
         self.project = os.path.normcase(os.path.abspath(project)) if project else None
         self.namespace = namespace
         self.machine = machine or {"machine_id": "local:" + socket.gethostname(),
@@ -168,7 +170,7 @@ class NativeSessionAdapter:
 
     def _discover_entries(self):
         seen = {}
-        roots = self.roots
+        roots = source_roots(self.provider) if self._default_gemini_roots else self.roots
         if self.provider == "claude-desktop":
             from aegis.context.desktop_sources import project_roots
             roots = project_roots(self.roots)
