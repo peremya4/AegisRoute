@@ -99,7 +99,7 @@ Example output (`aegis context ingest` + `aegis route explain` + `aegis-mcp`):
 ```json
 {"created": 1, "updated": 0, "unchanged": 0}
 {"domain": "v1.api.example.com", "action": "PROXY", "rule_id": "example-api", "matched_pattern": ".api.example.com", "priority": 100}
-{"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2024-11-05", "serverInfo": {"name": "aegis-route", "version": "0.2.0"}}}
+{"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2024-11-05", "serverInfo": {"name": "aegis-route", "version": "0.2.1"}}}
 ```
 
 ### 2. Generate a cross-agent handoff brief

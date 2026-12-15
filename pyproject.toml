@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aegis-route"
-version = "0.2.0"
+version = "0.2.1"
 description = "Local-first AI agent memory, cross-agent handoff & MCP server, and optional external proxy support."
 readme = "README.md"
 license = "MIT"
