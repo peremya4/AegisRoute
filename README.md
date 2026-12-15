@@ -3,6 +3,7 @@
 Local-first conversation memory, cross-agent handoff, Model Context Protocol (MCP) server, and optional standard proxy configuration for AI coding agents.
 
 [![CI](https://github.com/peremya4/AegisRoute/actions/workflows/ci.yml/badge.svg)](https://github.com/peremya4/AegisRoute/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/aegis-route.svg)](https://pypi.org/project/aegis-route/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](pyproject.toml)
 
@@ -53,6 +54,16 @@ AegisRoute indexes your local agent transcripts and official exports incremental
 ## 60-Second Quickstart
 
 Requires **Python 3.12+**.
+
+Install from [PyPI](https://pypi.org/project/aegis-route/):
+
+```bash
+pip install aegis-route
+# Optional streaming AES-256-GCM encrypted backup support:
+pip install "aegis-route[crypto]"
+```
+
+Or install from source for development:
 
 ```bash
 git clone https://github.com/peremya4/AegisRoute.git
