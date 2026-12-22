@@ -93,9 +93,12 @@ def list_handoff_bundles(*, handoffs_dir: Path | None = None, limit: int = 20) -
         return []
     bundles = []
     for entry in sorted(root.iterdir(), key=lambda p: p.name, reverse=True):
-        if not entry.is_dir() or not HANDOFF_ID_RE.fullmatch(entry.name):
+        if entry.is_symlink() or not entry.is_dir() or not HANDOFF_ID_RE.fullmatch(entry.name):
             continue
-        meta_path = entry / "meta.json"
+        try:
+            meta_path = checked_path(entry / "meta.json")
+        except ContextError:
+            continue
         if not meta_path.is_file():
             continue
         try:
@@ -113,17 +116,26 @@ def read_handoff_bundle(handoff_id: str, *, handoffs_dir: Path | None = None) ->
     hid = _validate_handoff_id(handoff_id)
     root = checked_path(handoffs_dir or default_handoffs_dir())
     bundle_dir = checked_path(root / hid)
-    meta_path = bundle_dir / "meta.json"
-    markdown_path = bundle_dir / "handoff.md"
+    meta_path = checked_path(bundle_dir / "meta.json")
+    markdown_path = checked_path(bundle_dir / "handoff.md")
     if not meta_path.is_file() or not markdown_path.is_file():
         raise ContextError(f"Handoff bundle {hid!r} not found")
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    raw = markdown_path.read_bytes()
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        raw = markdown_path.read_bytes()
+    except (OSError, ValueError) as exc:
+        raise ContextError(f"Handoff bundle {hid!r} metadata or content is unreadable") from exc
+    if not isinstance(meta, dict):
+        raise ContextError(f"Handoff bundle {hid!r} metadata is malformed")
     actual_sha = hashlib.sha256(raw).hexdigest()
     if meta.get("sha256") != actual_sha:
         raise ContextError(f"Handoff bundle {hid!r} failed SHA-256 integrity verification")
+    try:
+        content = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ContextError(f"Handoff bundle {hid!r} content is not valid UTF-8") from exc
     return {
         "meta": meta,
-        "content": raw.decode("utf-8"),
+        "content": content,
         "markdown_path": str(markdown_path),
     }

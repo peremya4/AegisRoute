@@ -4,6 +4,11 @@ All notable changes to AegisRoute are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Read-only MCP handoff bundle tools (`handoff_list`, `handoff_read`):** Expose locally persisted, SHA-256 verified handoff bundles over `aegis-mcp` with symlink and integrity checks (`#11`).
+
 ## [0.2.1] - 2026-12-15
 
 ### Added

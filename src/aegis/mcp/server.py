@@ -23,6 +23,7 @@ from aegis.config.loader import ConfigError, load_policy
 from aegis.context.safety import ContextError
 from aegis.context.store import SQLiteStore, default_store
 from aegis.context.transfer import handoff as build_handoff_markdown
+from aegis.orchestration.handoff import list_handoff_bundles, read_handoff_bundle
 from aegis.proxy.client import check_proxy_reachable
 from aegis.routing.engine import explain as explain_domain
 
@@ -97,6 +98,30 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "handoff_list",
+        "description": "List locally saved cross-agent handoff bundles with metadata and SHA-256 checksums (read-only).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 20},
+            },
+        },
+    },
+    {
+        "name": "handoff_read",
+        "description": "Verify SHA-256 integrity and read a locally saved cross-agent handoff bundle by its handoff_id (read-only).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "handoff_id": {
+                    "type": "string",
+                    "description": "Exact handoff_id returned by handoff_list (e.g. 20261214T101500Z-a1b2c3d4)",
+                },
+            },
+            "required": ["handoff_id"],
+        },
+    },
+    {
         "name": "explain_route",
         "description": "Deterministically evaluate a domain against the optional local routing policy (no DNS lookups or network requests).",
         "inputSchema": {
@@ -138,9 +163,16 @@ RESOURCE_DEFINITIONS: list[dict[str, Any]] = [
 class AegisMCPServer:
     """In-process and stdio JSON-RPC 2.0 handler for AegisRoute MCP tools and resources."""
 
-    def __init__(self, *, store_path: Path | None = None, config_path: Path | None = None):
+    def __init__(
+        self,
+        *,
+        store_path: Path | None = None,
+        config_path: Path | None = None,
+        handoffs_dir: Path | None = None,
+    ):
         self.store_path = store_path or default_store()
         self.config_path = config_path
+        self.handoffs_dir = handoffs_dir
 
     def _store(self) -> SQLiteStore:
         return SQLiteStore(self.store_path)
@@ -214,6 +246,20 @@ class AegisMCPServer:
                     budget=int(args.get("budget", 12_000)),
                 )
                 return {"content": [{"type": "text", "text": markdown}], "isError": False}
+
+            if name == "handoff_list":
+                raw_limit = args.get("limit", 20)
+                if isinstance(raw_limit, bool) or not isinstance(raw_limit, int):
+                    return self._tool_error("limit must be an integer between 1 and 200")
+                bundles = list_handoff_bundles(handoffs_dir=self.handoffs_dir, limit=raw_limit)
+                return self._tool_json({"handoffs": bundles, "count": len(bundles)})
+
+            if name == "handoff_read":
+                hid = args.get("handoff_id")
+                if not isinstance(hid, str) or not hid.strip():
+                    return self._tool_error("handoff_id is required")
+                bundle = read_handoff_bundle(hid.strip(), handoffs_dir=self.handoffs_dir)
+                return self._tool_json(bundle)
 
             if name == "explain_route":
                 domain = args.get("domain")

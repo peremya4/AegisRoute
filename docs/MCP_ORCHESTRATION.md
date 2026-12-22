@@ -53,6 +53,8 @@ If `aegis-mcp` is installed inside a virtual environment, `aegis mcp print-confi
 | `memory_get_conversation` | Read bounded slices of messages from a specific `conversation_id`. |
 | `memory_status` | Return archive totals (conversations, messages, providers, sources). |
 | `build_handoff` | Generate a provenance-backed Markdown handoff brief for `codex`, `claude`, `chatgpt`, or `generic`. |
+| `handoff_list` | List locally persisted handoff bundles under `<data_dir>/handoffs/` with metadata and SHA-256 checksums. |
+| `handoff_read` | Verify SHA-256 integrity and read a locally persisted handoff bundle by its `handoff_id`. |
 | `explain_route` | Deterministically evaluate a domain against `config/policies.yaml` (falls back cleanly to `SYSTEM` if no policy exists). |
 | `check_proxy` | Perform a local TCP handshake check against a given or configured external proxy URL (zero internet requests). |
 

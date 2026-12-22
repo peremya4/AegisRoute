@@ -13,6 +13,7 @@ from aegis.cli import app
 from aegis.context.models import Conversation, Message, NormalizedConversation
 from aegis.context.store import SQLiteStore
 from aegis.mcp.server import AegisMCPServer, PROTOCOL_VERSION, render_mcp_client_config, resolve_mcp_command
+from aegis.orchestration.handoff import create_handoff_bundle
 
 
 def _seed(store_path: Path) -> str:
@@ -217,4 +218,96 @@ def test_mcp_print_config_rejects_invalid_client_or_name():
 
     bad_name = runner.invoke(app, ["mcp", "print-config", "--client", "codex", "--name", "bad name!"])
     assert bad_name.exit_code == 2
+
+
+def test_mcp_handoff_list_and_read_verify_sha256_and_stay_read_only(tmp_path: Path):
+    store_path = tmp_path / "context.sqlite3"
+    _seed(store_path)
+    handoffs_dir = tmp_path / "handoffs"
+    server = AegisMCPServer(store_path=store_path, handoffs_dir=handoffs_dir)
+
+    tools = server.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
+    tool_names = {t["name"] for t in tools}
+    assert {"handoff_list", "handoff_read"} <= tool_names
+
+    # Listing when directory does not exist yet must succeed and must not create it.
+    empty = server.handle_message({
+        "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": {"name": "handoff_list", "arguments": {}},
+    })["result"]
+    assert empty["isError"] is False
+    assert json.loads(empty["content"][0]["text"]) == {"handoffs": [], "count": 0}
+    assert not handoffs_dir.exists()
+
+    # Persist two local bundles and verify list + limit + read.
+    first = create_handoff_bundle(
+        target="codex",
+        task="stdio MCP server",
+        store=store_path,
+        handoffs_dir=handoffs_dir,
+    )
+    second = create_handoff_bundle(
+        target="claude",
+        task="memory_search",
+        store=store_path,
+        handoffs_dir=handoffs_dir,
+    )
+
+    listed = server.handle_message({
+        "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+        "params": {"name": "handoff_list", "arguments": {"limit": 1}},
+    })["result"]
+    assert listed["isError"] is False
+    listed_data = json.loads(listed["content"][0]["text"])
+    assert listed_data["count"] == 1
+    assert listed_data["handoffs"][0]["handoff_id"] in {first["handoff_id"], second["handoff_id"]}
+
+    listed_all = server.handle_message({
+        "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+        "params": {"name": "handoff_list", "arguments": {"limit": 20}},
+    })["result"]
+    all_ids = {item["handoff_id"] for item in json.loads(listed_all["content"][0]["text"])["handoffs"]}
+    assert all_ids == {first["handoff_id"], second["handoff_id"]}
+
+    # Read verified bundle over stdio framing (newline-delimited JSON-RPC).
+    req = json.dumps({
+        "jsonrpc": "2.0",
+        "id": 5,
+        "method": "tools/call",
+        "params": {"name": "handoff_read", "arguments": {"handoff_id": first["handoff_id"]}},
+    }).encode("utf-8") + b"\n"
+    out = io.BytesIO()
+    assert server.serve_stdio(io.BytesIO(req), out) == 0
+    resp = json.loads(out.getvalue().decode("utf-8"))["result"]
+    assert resp["isError"] is False
+    bundle = json.loads(resp["content"][0]["text"])
+    assert bundle["meta"]["handoff_id"] == first["handoff_id"]
+    assert bundle["meta"]["sha256"] == first["sha256"]
+    assert "# AegisRoute context handoff" in bundle["content"]
+
+    # Tampering with handoff.md must fail SHA-256 verification cleanly.
+    tampered_path = Path(first["markdown_path"])
+    tampered_path.write_text("tampered content", encoding="utf-8")
+    tampered_res = server.handle_message({
+        "jsonrpc": "2.0", "id": 6, "method": "tools/call",
+        "params": {"name": "handoff_read", "arguments": {"handoff_id": first["handoff_id"]}},
+    })["result"]
+    assert tampered_res["isError"] is True
+    assert "SHA-256" in json.loads(tampered_res["content"][0]["text"])["error"]
+
+    # Path traversal, invalid IDs, missing bundle, and invalid limits must return isError=True.
+    for bad_id in ("../secret", "..\\secret", "not-a-valid-id", "", "20261214T101500Z-00000000"):
+        err_res = server.handle_message({
+            "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+            "params": {"name": "handoff_read", "arguments": {"handoff_id": bad_id}},
+        })["result"]
+        assert err_res["isError"] is True
+
+    for bad_limit in (0, 201, True, "5"):
+        err_limit = server.handle_message({
+            "jsonrpc": "2.0", "id": 8, "method": "tools/call",
+            "params": {"name": "handoff_list", "arguments": {"limit": bad_limit}},
+        })["result"]
+        assert err_limit["isError"] is True
+
 

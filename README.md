@@ -19,7 +19,7 @@ AegisRoute indexes your local agent transcripts and official exports incremental
 |---|---|---|
 | **Local Context Capture** (`aegis context`) | Incrementally indexes official local transcripts (Codex CLI/Desktop rollouts, Claude Code transcripts, Claude Desktop local sessions), user-downloaded ZIP exports, Git-tracked repo docs, and optional SSH remote dev-host sessions into SQLite + FTS5. | 100% local, read-only on sources, zero SaaS or LLM required. |
 | **Cross-Agent Handoff & Orchestration** (`aegis handoff`, `aegis agent`) | Searches local history offline with full provenance, creates SHA-256 verified handoff bundles, and previews/runs declarative agent profiles (`--apply` to execute). | Zero vendor lock-in; never transmits context automatically. |
-| **Built-in MCP Server** (`aegis-mcp` / `aegis mcp serve`) | Pure Python stdlib JSON-RPC 2.0 MCP server exposing `memory_search`, `memory_list_conversations`, `memory_get_conversation`, `memory_status`, `build_handoff`, `explain_route`, and `check_proxy`. | Zero extra runtime dependencies; works with Codex, Claude Code, Cursor, etc. |
+| **Built-in MCP Server** (`aegis-mcp` / `aegis mcp serve`) | Pure Python stdlib JSON-RPC 2.0 MCP server exposing `memory_search`, `memory_list_conversations`, `memory_get_conversation`, `memory_status`, `build_handoff`, `handoff_list`, `handoff_read`, `explain_route`, and `check_proxy`. | Zero extra runtime dependencies; works with Codex, Claude Code, Cursor, etc. |
 | **Backups & Encryption** (`aegis snapshot`, `aegis context backup*`) | Portable verified JSON snapshots, consistent SQLite WAL backups, and streaming AES-256-GCM `.aegisenc` encrypted backups (`[crypto]` extra). | Cross-platform (Windows DPAPI or POSIX `0600` key file). |
 | **Optional Standard Proxy Support** (`aegis proxy`, `aegis route`, `aegis doctor`) | Optional standard `HTTP`/`HTTPS`/`SOCKS5`/`SOCKS5H` proxy validation, local TCP reachability preflight, `HTTP_PROXY`/`NO_PROXY` injection for corporate/dev proxies, and deterministic offline domain routing rules. | **Strictly optional.** Runs completely direct out of the box with no proxy configured. |
 
@@ -138,7 +138,7 @@ aegis mcp print-config --client claude-code  # JSON for Claude Code / Cursor / g
 }
 ```
 
-Once connected, any MCP-capable agent can call `memory_search`, `memory_list_conversations`, `memory_get_conversation`, `build_handoff`, `memory_status`, `explain_route`, and `check_proxy` locally.
+Once connected, any MCP-capable agent can call `memory_search`, `memory_list_conversations`, `memory_get_conversation`, `build_handoff`, `handoff_list`, `handoff_read`, `memory_status`, `explain_route`, and `check_proxy` locally.
 
 ### 4. Background capture supervision (optional)
 
