@@ -62,6 +62,7 @@ If `aegis-mcp` is installed inside a virtual environment, `aegis mcp print-confi
 
 - `aegis://memory/status` — JSON summary of the local context store.
 - `aegis://memory/conversations` — Index of the 50 most recent archived conversations.
+- `aegis://handoffs/list` — Metadata for up to 50 locally saved handoff bundles. Returns `{"handoffs": [], "count": 0}` if there are none; listing never creates the handoffs directory.
 
 ---
 

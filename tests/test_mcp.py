@@ -119,12 +119,61 @@ def test_mcp_protocol_tools_and_resources(tmp_path: Path):
 
     # resources/list & resources/read
     res_list = server.handle_message({"jsonrpc": "2.0", "id": 10, "method": "resources/list"})["result"]["resources"]
-    assert len(res_list) == 2
+    assert {(r["uri"], r["mimeType"]) for r in res_list} >= {
+        ("aegis://memory/status", "application/json"),
+        ("aegis://memory/conversations", "application/json"),
+        ("aegis://handoffs/list", "application/json"),
+    }
     res_status = server.handle_message({
         "jsonrpc": "2.0", "id": 11, "method": "resources/read",
         "params": {"uri": "aegis://memory/status"},
     })["result"]["contents"][0]
     assert json.loads(res_status["text"])["conversations"] == 1
+
+
+def test_mcp_handoff_list_resource(tmp_path: Path):
+    handoffs_dir = tmp_path / "handoffs"
+    server = AegisMCPServer(store_path=tmp_path / "unused.sqlite3", handoffs_dir=handoffs_dir)
+    uri = "aegis://handoffs/list"
+
+    def read_index():
+        result = server.handle_message({
+            "jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": {"uri": uri},
+        })
+        assert "error" not in result, result
+        (entry,) = result["result"]["contents"]
+        assert entry["uri"] == uri and entry["mimeType"] == "application/json"
+        return json.loads(entry["text"])
+
+    assert read_index() == {"handoffs": [], "count": 0}
+    assert not handoffs_dir.exists()
+
+    # Fixed IDs put the fixtures in a deterministic order, even within the same second.
+    metadata = []
+    for i in range(51):
+        hid = f"20261214T101500Z-{i:08x}"
+        directory = handoffs_dir / hid
+        directory.mkdir(parents=True)
+        meta = {"handoff_id": hid, "target": "codex"}
+        (directory / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+        metadata.append(meta)
+    assert read_index() == {"handoffs": list(reversed(metadata[1:])), "count": 50}
+    assert not server.store_path.exists()
+
+
+def test_mcp_handoff_list_resource_scan_failure(tmp_path: Path, monkeypatch):
+    handoffs_dir = tmp_path / "handoffs"
+    handoffs_dir.mkdir()
+    server = AegisMCPServer(store_path=tmp_path / "unused.sqlite3", handoffs_dir=handoffs_dir)
+
+    def deny_scan(path):
+        raise PermissionError(f"Access denied: {path}")
+
+    monkeypatch.setattr(Path, "iterdir", deny_scan)
+    response = server.handle_message({
+        "jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": {"uri": "aegis://handoffs/list"},
+    })
+    assert response["error"]["message"] == "Could not list local handoff bundles"
 
 
 def test_mcp_stdio_supports_newline_and_content_length_framing(tmp_path: Path):

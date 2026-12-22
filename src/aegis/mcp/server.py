@@ -157,6 +157,12 @@ RESOURCE_DEFINITIONS: list[dict[str, Any]] = [
         "description": "Index of the 50 most recently updated conversations in local memory.",
         "mimeType": "application/json",
     },
+    {
+        "uri": "aegis://handoffs/list",
+        "name": "Saved Handoff Bundles",
+        "description": "Metadata for up to 50 locally saved handoff bundles.",
+        "mimeType": "application/json",
+    },
 ]
 
 
@@ -296,6 +302,13 @@ class AegisMCPServer:
             return {"contents": [{"uri": uri, "mimeType": "application/json", "text": payload}]}
         if uri == "aegis://memory/conversations":
             payload = json.dumps(self._store().list_conversations(limit=50), ensure_ascii=False, indent=2)
+            return {"contents": [{"uri": uri, "mimeType": "application/json", "text": payload}]}
+        if uri == "aegis://handoffs/list":
+            try:
+                bundles = list_handoff_bundles(handoffs_dir=self.handoffs_dir, limit=50)
+            except OSError:
+                raise ContextError("Could not list local handoff bundles") from None
+            payload = json.dumps({"handoffs": bundles, "count": len(bundles)}, ensure_ascii=False, indent=2)
             return {"contents": [{"uri": uri, "mimeType": "application/json", "text": payload}]}
         raise ValueError(f"Unknown resource URI: {uri}")
 
