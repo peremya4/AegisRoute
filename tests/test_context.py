@@ -226,3 +226,78 @@ def test_cli_handoff_json_error(tmp_path, target, task, collision, message):
     assert json.loads(receipt.stdout) == {"error": message}
     if collision:
         assert destination.read_text(encoding="utf-8") == "original"
+
+
+def test_cli_context_show_formats(context_export, tmp_path):
+    path, data = context_export
+    messages = data["conversations"][0]["messages"]
+    messages[0]["timestamp"] = "2026-01-01T10:00:00Z"
+    messages[1]["text"] = "Long reply:\n```\n" + "x" * 300
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    store = SQLiteStore(tmp_path / "store.sqlite3")
+    records = GenericAdapter().ingest(path, "test")
+    store.ingest(records)
+    conversation_id = records[0].local_id
+    runner = CliRunner()
+    args = ["context", "show", conversation_id, "--store", str(store.path)]
+    original = store.path.read_bytes()
+
+    default = runner.invoke(app, args)
+    explicit = runner.invoke(app, args + ["--format", "json"])
+    compact = runner.invoke(app, args + ["--format", "json", "--json"])
+    assert default.exit_code == explicit.exit_code == compact.exit_code == 0
+    assert default.stdout == explicit.stdout
+    assert json.loads(default.stdout) == json.loads(compact.stdout)
+
+    markdown = runner.invoke(app, args + ["--format", "markdown"])
+    assert markdown.exit_code == 0, markdown.output
+    assert markdown.stderr == ""
+    assert markdown.stdout.startswith("# Project X storage architecture\n")
+    assert "Provider: claude" in markdown.stdout
+    assert f"Conversation ID: {conversation_id}" in markdown.stdout
+    assert "Timestamp: 2026-01-01T10:00:00+00:00" in markdown.stdout
+    assert "Timestamp: unknown" in markdown.stdout
+    assert markdown.stdout.index("## user") < markdown.stdout.index("## assistant")
+    assert "café" in markdown.stdout
+    assert "````text\nLong reply:\n```\n" in markdown.stdout
+    assert messages[1]["text"] in markdown.stdout
+    assert "Selection truncated" not in markdown.stdout
+
+    limited = runner.invoke(app, args + ["--format", "markdown", "--limit", "1"])
+    assert limited.exit_code == 0
+    assert "## user" in limited.stdout and "## assistant" not in limited.stdout
+    assert "Selection truncated" in limited.stdout
+
+    page = runner.invoke(app, args + ["--format", "markdown", "--offset", "1",
+                                     "--limit", "1", "--max-chars", "256"])
+    assert page.exit_code == 0
+    assert "## user" not in page.stdout and "## assistant" in page.stdout
+    assert messages[1]["text"][:256] in page.stdout
+    assert messages[1]["text"][:257] not in page.stdout
+    assert "Selection truncated" in page.stdout
+
+    empty = runner.invoke(app, args + ["--format", "markdown", "--offset", "2"])
+    assert empty.exit_code == 0
+    assert "No messages in this selection." in empty.stdout
+    assert "Messages shown: 0 of 2" in empty.stdout
+    assert store.path.read_bytes() == original
+
+    missing = runner.invoke(app, ["context", "show", "missing", "--format", "markdown",
+                                  "--store", str(store.path)])
+    assert missing.exit_code == 2 and missing.stdout == ""
+    assert "Conversation not found" in missing.stderr
+
+    conflict = runner.invoke(app, args + ["--format", "markdown", "--json"])
+    assert conflict.exit_code == 2 and conflict.stdout == ""
+    assert "cannot be combined with --json" in conflict.stderr
+    invalid = runner.invoke(app, args + ["--format", "html"])
+    assert invalid.exit_code == 2
+
+
+def test_cli_context_show_markdown_missing_store(tmp_path):
+    store = tmp_path / "not-created" / "store.sqlite3"
+    result = CliRunner().invoke(app, ["context", "show", "missing", "--format", "markdown",
+                                      "--store", str(store)])
+    assert result.exit_code == 2 and result.stdout == ""
+    assert "Local context store does not exist" in result.stderr
+    assert not store.parent.exists()

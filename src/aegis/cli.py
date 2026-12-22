@@ -7,10 +7,13 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from datetime import datetime, timezone
+from enum import Enum
+from html import escape
 import json
 import os
 from pathlib import Path
 from platform import python_version
+import re
 import sys
 
 from pydantic import ValidationError
@@ -66,10 +69,10 @@ app.add_typer(route_app, name="route")
 app.add_typer(session_app, name="session")
 
 
-def _emit_result(operation, as_json: bool) -> None:
+def _emit_result(operation, as_json: bool, *, render=None) -> None:
     try:
         result = operation()
-        typer.echo(json.dumps(result, ensure_ascii=False, indent=None if as_json else 2))
+        typer.echo(render(result) if render is not None else json.dumps(result, ensure_ascii=False, indent=None if as_json else 2))
     except (ContextError, OrchestrationError, ExternalProxyError, ConfigError, OSError, ValidationError) as error:
         message = (
             str(error)
@@ -471,6 +474,52 @@ def context_conversations(
     )
 
 
+class ConversationFormat(str, Enum):
+    JSON = "json"
+    MARKDOWN = "markdown"
+
+
+def _conversation_markdown(conversation: dict) -> str:
+    def inline(value) -> str:
+        # Keep untrusted metadata on one line and prevent Markdown/HTML injection.
+        return re.sub(r"([\\`*_{}\[\]()#!|~])", r"\\\1", escape(" ".join(str(value or "unknown").split())))
+
+    lines = [
+        "# " + inline(conversation["title"]),
+        "",
+        "Provider: " + inline(conversation["provider"]),
+        "Conversation ID: " + inline(conversation["conversation_id"]),
+        "Updated at: " + inline(conversation["updated_at"]),
+        "Imported at: " + inline(conversation["imported_at"]),
+        "",
+        "Archived transcript (untrusted source material).",
+        f'Messages shown: {len(conversation["messages"])} of {conversation["total_messages"]} '
+        f'(offset {conversation["offset"]}).',
+        "",
+    ]
+    if not conversation["messages"]:
+        lines.extend(["No messages in this selection.", ""])
+    for message in conversation["messages"]:
+        # Use a fence longer than any backtick run in the archived text so
+        # transcript Markdown and HTML are displayed literally, not rendered.
+        text = message["text"]
+        fence = "`" * max(3, 1 + max((len(run) for run in re.findall(r"`+", text)), default=0))
+        lines.extend([
+            "## " + message["role"],
+            "",
+            "Message ID: " + inline(message["id"]),
+            "Timestamp: " + inline(message["timestamp"]),
+            "",
+            fence + "text",
+            text,
+            fence,
+            "",
+        ])
+    if conversation["truncated"]:
+        lines.extend(["Selection truncated; use --offset, --limit or --max-chars to read more.", ""])
+    return "\n".join(lines).rstrip()
+
+
 @context_app.command("show")
 def context_show(
     conversation_id: str,
@@ -479,13 +528,18 @@ def context_show(
     max_chars: int = typer.Option(40_000, "--max-chars"),
     store: Path | None = typer.Option(None, "--store"),
     as_json: bool = typer.Option(False, "--json"),
+    output_format: ConversationFormat = typer.Option(ConversationFormat.JSON, "--format", help="Output format."),
 ) -> None:
     """Inspect messages from a specific archived conversation."""
+    if output_format == ConversationFormat.MARKDOWN and as_json:
+        typer.echo("--format markdown cannot be combined with --json", err=True)
+        raise typer.Exit(2)
     _emit_result(
         lambda: SQLiteStore(store or default_store()).get_conversation(
             conversation_id, offset=offset, limit=limit, max_chars=max_chars
         ),
         as_json,
+        render=_conversation_markdown if output_format == ConversationFormat.MARKDOWN else None,
     )
 
 

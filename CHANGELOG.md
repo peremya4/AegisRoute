@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- **Markdown conversation transcripts:** `aegis context show <conversation_id> --format markdown` prints a read-only, provenance-annotated transcript; JSON remains the default (`#20`).
 - **Read-only MCP handoff bundle tools (`handoff_list`, `handoff_read`):** Expose locally persisted, SHA-256 verified handoff bundles over `aegis-mcp` with symlink and integrity checks (`#11`).
 
 ## [0.2.1] - 2026-12-15
